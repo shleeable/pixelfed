@@ -20,7 +20,7 @@ class GroupModerationHandler
 
     /**
      * @param  array<string, mixed>  $payload
-     * @return array{action: string, group: Group, post?: GroupPost|null, comment?: GroupComment|null, targets?: list<array{post: GroupPost, comment: GroupComment|null}>, collection?: string}|null
+     * @return array{action: string, group: Group, post?: GroupPost|null, comment?: GroupComment|null, targets?: list<array{post: GroupPost, comment: GroupComment|null}>, reports?: list<array{group: Group, targets: list<array{post: GroupPost, comment: GroupComment|null}>}>, complete?: bool, collection?: string}|null
      */
     public static function route(array $payload): ?array
     {
@@ -49,7 +49,7 @@ class GroupModerationHandler
     }
 
     /**
-     * @param  array{action: string, group: Group, post?: GroupPost|null, comment?: GroupComment|null, targets?: list<array{post: GroupPost, comment: GroupComment|null}>, collection?: string}  $route
+     * @param  array{action: string, group: Group, post?: GroupPost|null, comment?: GroupComment|null, targets?: list<array{post: GroupPost, comment: GroupComment|null}>, reports?: list<array{group: Group, targets: list<array{post: GroupPost, comment: GroupComment|null}>}>, complete?: bool, collection?: string}  $route
      * @param  array<string, mixed>  $payload
      */
     public static function handle(array $route, array $payload): bool
@@ -57,13 +57,21 @@ class GroupModerationHandler
         $actor = self::actor($payload);
         $group = $route['group'];
 
-        if (! $actor) {
-            return true;
+        if ($route['action'] === 'report') {
+            if ($actor) {
+                foreach ($route['reports'] ?? [['group' => $group, 'targets' => $route['targets'] ?? []]] as $report) {
+                    self::report($report['group'], $actor, $report['targets'] ?? [], $payload);
+                }
+            }
+
+            // Fully consume the activity only when every object on the Flag was
+            // group content. When some objects were not group targets (regular
+            // statuses, accounts, or unknown URIs) they still need to reach the
+            // regular Flag handler so a RemoteReport is recorded for them.
+            return (bool) ($route['complete'] ?? true);
         }
 
-        if ($route['action'] === 'report') {
-            self::report($group, $actor, $route['targets'] ?? [], $payload);
-
+        if (! $actor) {
             return true;
         }
 
@@ -134,28 +142,52 @@ class GroupModerationHandler
     }
 
     /**
+     * Resolve a Flag's object list into per-group report targets.
+     *
+     * A single Flag may bundle objects that belong to several local groups
+     * alongside non-group targets (regular statuses, accounts, ...). Each
+     * resolved group keeps its own target list so a GroupReport can be created
+     * for every group, and {@see handle()} is told via the `complete` flag
+     * whether every object was consumed. When it was not, the caller leaves
+     * the remaining objects for the regular {@see HandlesFlags} path so a
+     * RemoteReport is still recorded for them.
+     *
      * @param  array<string, mixed>  $payload
+     * @return array{action: string, group: Group, reports: list<array{group: Group, targets: list<array{post: GroupPost, comment: GroupComment|null}>}>, complete: bool}|null
      */
     protected static function routeFlag(array $payload): ?array
     {
         $objects = $payload['object'] ?? null;
         $objects = is_array($objects) && array_is_list($objects) ? $objects : [$objects];
-        $targets = [];
-        $group = null;
+        $reports = [];
+        $firstGroup = null;
+        $matched = 0;
 
         foreach ($objects as $object) {
             $id = GroupContentHandler::id($object);
             $target = $id !== null ? GroupContentHandler::find($id) : null;
 
-            if (! $target || ($group && (int) $group->id !== (int) $target['group']->id)) {
+            if (! $target) {
                 continue;
             }
 
-            $group = $target['group'];
-            $targets[] = ['post' => $target['post'], 'comment' => $target['comment']];
+            $gid = (int) $target['group']->id;
+            $reports[$gid] ??= ['group' => $target['group'], 'targets' => []];
+            $reports[$gid]['targets'][] = ['post' => $target['post'], 'comment' => $target['comment']];
+            $firstGroup ??= $target['group'];
+            $matched++;
         }
 
-        return $group ? ['action' => 'report', 'group' => $group, 'targets' => $targets] : null;
+        if (! $reports || $firstGroup === null) {
+            return null;
+        }
+
+        return [
+            'action' => 'report',
+            'group' => $firstGroup,
+            'reports' => array_values($reports),
+            'complete' => $matched === count($objects),
+        ];
     }
 
     /**
