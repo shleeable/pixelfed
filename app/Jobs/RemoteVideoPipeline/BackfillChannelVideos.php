@@ -2,7 +2,9 @@
 
 namespace App\Jobs\RemoteVideoPipeline;
 
+use App\Jobs\HomeFeedPipeline\FeedFollowPipeline;
 use App\Models\Profile;
+use App\Services\FollowerService;
 use App\Services\RemoteVideos\RemoteVideoChannelService;
 use App\Services\RemoteVideos\RemoteVideoService;
 use App\Services\RemoteVideos\VideoObjectParser;
@@ -54,6 +56,14 @@ class BackfillChannelVideos implements ShouldBeUniqueUntilProcessing, ShouldQueu
 
         foreach (array_slice($objects, 0, RemoteVideoChannelService::BACKFILL_LIMIT) as $object) {
             RemoteVideoService::store($object);
+        }
+
+        if ($objects === []) {
+            return;
+        }
+
+        foreach (FollowerService::localFollowerIds($this->profileId) as $actorId) {
+            FeedFollowPipeline::dispatch($actorId, $this->profileId)->onQueue('follow');
         }
     }
 }
