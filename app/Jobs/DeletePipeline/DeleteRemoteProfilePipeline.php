@@ -26,6 +26,7 @@ use App\Models\UserFilter;
 use App\Services\AccountService;
 use App\Services\ActorKeyService;
 use App\Services\DirectMessageService;
+use App\Services\FollowerService;
 use App\Services\ProfileFieldService;
 use App\Services\RemoteCollectionService;
 use App\Services\StarterKitService;
@@ -115,10 +116,22 @@ class DeleteRemoteProfilePipeline implements ShouldQueue
             ->orWhere('follower_id', $pid)
             ->delete();
 
-        // Delete relationships
-        Follower::whereProfileId($pid)
-            ->orWhere('following_id', $pid)
-            ->delete();
+        // Delete relationships. Per-row delete (not a bulk ->delete()) so the
+        // FollowerObserver fires and FollowerService::remove() clears each
+        // follower/followee's Redis zsets; a bulk delete would leave ghost
+        // entries indefinitely (these zsets have no TTL). The profile/following
+        // match is grouped so chunkById's appended id constraint ANDs against
+        // the whole predicate instead of only the following_id branch.
+        Follower::where(function ($query) use ($pid) {
+            $query->whereProfileId($pid)
+                ->orWhere('following_id', $pid);
+        })
+            ->chunkById(100, function ($followers) {
+                foreach ($followers as $follower) {
+                    $follower->delete();
+                }
+            });
+        FollowerService::delCache($pid);
 
         // Delete likes
         Like::whereProfileId($pid)->forceDelete();
