@@ -45,6 +45,14 @@ trait HandlesFlags
                 return;
             }
 
+            // Local group posts/comments (`{app.url}/groups/{id}/p|c/{id}`)
+            // are handled by the group moderation path. Skip them so their
+            // numeric ids do not pollute the Status lookup below and silently
+            // drop the whole report via the count mismatch guard.
+            if (str_contains($objectUrl, '/groups/')) {
+                continue;
+            }
+
             if (str_contains($objectUrl, '/users/')) {
                 $username = last(explode('/', $objectUrl));
                 $profileId = Profile::whereUsername($username)->first();
