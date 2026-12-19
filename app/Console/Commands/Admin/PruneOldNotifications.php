@@ -25,15 +25,19 @@ class PruneOldNotifications extends Command
         $total = 0;
 
         do {
-            $deleted = DB::delete(
-                '
-                DELETE FROM `notifications`
-                WHERE `created_at` < ?
-                ORDER BY `created_at`
-                LIMIT ?
-                ',
-                [$cutoff, $batch]
-            );
+            // Portable batched delete: select the next batch of ids to prune,
+            // then delete by id. This avoids MySQL-only `DELETE ... ORDER BY
+            // ... LIMIT` syntax (and backtick identifier quoting) that is
+            // rejected by PostgreSQL and other supported drivers.
+            $ids = DB::table('notifications')
+                ->where('created_at', '<', $cutoff)
+                ->orderBy('created_at')
+                ->limit($batch)
+                ->pluck('id');
+
+            $deleted = DB::table('notifications')
+                ->whereIn('id', $ids)
+                ->delete();
 
             $total += $deleted;
 
