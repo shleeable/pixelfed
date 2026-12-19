@@ -59,7 +59,11 @@ trait ViewsStatuses
 
         $owner = (int) $status['account']['id'];
 
-        return $owner === $pid || FollowerService::follows((string) $pid, (string) $owner) ? $status : null;
+        if ($owner === $pid || FollowerService::follows((string) $pid, (string) $owner)) {
+            return $status;
+        }
+
+        return (int) ($status['in_reply_to_account_id'] ?? 0) === $pid ? $status : null;
     }
 
     /**
