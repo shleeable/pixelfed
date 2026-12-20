@@ -98,6 +98,35 @@ class Localization
      *
      * @return array<int, string>
      */
+    /**
+     * Languages written right to left, by ISO 639 code.
+     */
+    const RTL_LANGUAGES = ['ar', 'arc', 'ckb', 'dv', 'fa', 'he', 'ks', 'ps', 'sd', 'syc', 'syr', 'ug', 'ur', 'yi'];
+
+    /**
+     * Scripts written right to left, by ISO 15924 code.
+     */
+    const RTL_SCRIPTS = ['adlm', 'arab', 'hebr', 'nkoo', 'rohg', 'syrc', 'thaa'];
+
+    /**
+     * Text direction for a locale, for the html dir attribute.
+     */
+    public static function direction(?string $locale): string
+    {
+        $subtags = explode('-', strtolower(str_replace('_', '-', trim((string) $locale))));
+
+        foreach (array_slice($subtags, 1) as $subtag) {
+            if ($subtag === 'x') {
+                break;
+            }
+            if (strlen($subtag) === 4) {
+                return in_array($subtag, self::RTL_SCRIPTS, true) ? 'rtl' : 'ltr';
+            }
+        }
+
+        return in_array($subtags[0], self::RTL_LANGUAGES, true) ? 'rtl' : 'ltr';
+    }
+
     public static function languages()
     {
         return static::localesFromManifest() ?? static::localesFromScan();

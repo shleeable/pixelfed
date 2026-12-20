@@ -1,6 +1,6 @@
 @props(['title', 'theme' => 'auto'])
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" @class(['dark' => $theme === 'dark', 'light' => $theme === 'light'])>
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" dir="{{ \App\Util\Localization\Localization::direction(app()->getLocale()) }}" @class(['dark' => $theme === 'dark', 'light' => $theme === 'light'])>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
